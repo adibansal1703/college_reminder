@@ -1,0 +1,196 @@
+import sys
+import logging
+import asyncio
+from datetime import datetime, timedelta
+import zoneinfo
+from telethon import TelegramClient
+from telethon.sessions import StringSession
+
+from config import config
+import db
+import analyzer
+import notifier
+import scheduler
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
+)
+logger = logging.getLogger("CronFetcher")
+
+async def run_cron_check():
+    logger.info("Starting periodic Telegram message & reminder check...")
+
+    if not config.TELEGRAM_API_ID or not config.TELEGRAM_API_HASH:
+        logger.error("Missing TELEGRAM_API_ID or TELEGRAM_API_HASH in environment!")
+        sys.exit(1)
+
+    # 1. Initialize DB
+    db.init_db()
+
+    # 2. Connect Telegram Client
+    session = StringSession(config.TELEGRAM_STRING_SESSION.strip()) if config.TELEGRAM_STRING_SESSION else "session_college_reminder"
+    client = TelegramClient(session, config.TELEGRAM_API_ID, config.TELEGRAM_API_HASH)
+
+    await client.start()
+    logger.info("Connected to Telegram successfully.")
+
+    tz_name = config.TIMEZONE or "Asia/Kolkata"
+    tz = zoneinfo.ZoneInfo(tz_name)
+    now = datetime.now(tz)
+    fetch_cutoff = now - timedelta(minutes=30)  # Check messages from last 30 minutes
+
+    target_group_str = config.COLLEGE_GROUP_ID.strip() if config.COLLEGE_GROUP_ID else ""
+
+    # Get chats/dialogs
+    dialogs = await client.get_dialogs(limit=50)
+
+    for dialog in dialogs:
+        chat = dialog.entity
+        chat_id = str(dialog.id)
+        chat_username = getattr(chat, 'username', '') or ''
+        chat_title = getattr(chat, 'title', '') or ''
+
+        if target_group_str:
+            matches_target = (
+                chat_id == target_group_str or
+                f"-100{chat_id}" == target_group_str or
+                chat_username.lower() == target_group_str.lstrip('@').lower() or
+                target_group_str.lower() in chat_title.lower()
+            )
+            if not matches_target:
+                continue
+
+        logger.info(f"Checking messages in chat: '{chat_title or chat_username or chat_id}'")
+
+        async for message in client.iter_messages(chat, limit=20):
+            if not message.date:
+                continue
+
+            msg_time = message.date.astimezone(tz)
+            if msg_time < fetch_cutoff:
+                # Stopped reaching older messages
+                break
+
+            msg_id = message.id
+            raw_text = message.message or ""
+
+            sender = await message.get_sender()
+            sender_name = getattr(sender, 'first_name', 'Unknown') or 'Unknown'
+            if getattr(sender, 'last_name', None):
+                sender_name += f" {sender.last_name}"
+
+            # Check if message was already processed in DB
+            conn = db.get_connection()
+            cursor = conn.cursor()
+            cursor.execute("SELECT id FROM messages WHERE telegram_msg_id = ?", (msg_id,))
+            exists = cursor.fetchone()
+            conn.close()
+
+            if exists:
+                logger.debug(f"Message [{msg_id}] already processed. Skipping.")
+                continue
+
+            logger.info(f"Processing new message [{msg_id}] from '{sender_name}': {raw_text[:60]}")
+
+            # Check for media without text
+            if not raw_text.strip() and message.media:
+                db_msg_id = db.save_message(
+                    telegram_msg_id=msg_id,
+                    sender=sender_name,
+                    text="[Media Attached]",
+                    received_at=msg_time.isoformat(),
+                    important=True,
+                    category="general",
+                    summary=f"[Media received from {sender_name}]",
+                    raw_llm_json="{}"
+                )
+                notifier.notify_new_task(
+                    title="Telegram Media Attachment Received",
+                    category="general",
+                    deadline=None,
+                    original_text=f"Attachment received from {sender_name}.",
+                    sender_name=sender_name,
+                    is_important=True
+                )
+                continue
+
+            # Analyze message
+            analysis = analyzer.analyze_message(raw_text, msg_timestamp=msg_time.isoformat())
+
+            # Save message
+            db_msg_id = db.save_message(
+                telegram_msg_id=msg_id,
+                sender=sender_name,
+                text=raw_text,
+                received_at=msg_time.isoformat(),
+                important=analysis.important,
+                category=analysis.category,
+                summary=analysis.summary,
+                raw_llm_json=analysis.model_dump_json()
+            )
+
+            # Send Email
+            should_send_email = config.EMAIL_NOTIFY_ALL or analysis.important
+            if should_send_email:
+                notifier.notify_new_task(
+                    title=analysis.summary,
+                    category=analysis.category,
+                    deadline=analysis.deadline,
+                    original_text=raw_text,
+                    links=analysis.links,
+                    sender_name=sender_name,
+                    is_important=analysis.important
+                )
+
+            # Save task if deadline exists
+            if analysis.important and analysis.category != "noise":
+                db.save_task(
+                    message_id=db_msg_id,
+                    title=analysis.summary,
+                    deadline=analysis.deadline,
+                    links=analysis.links
+                )
+
+    # 3. Check for Pending Deadline Reminders
+    pending_tasks = db.get_pending_tasks()
+    for task in pending_tasks:
+        if not task.get("deadline"):
+            continue
+        dt_deadline = scheduler.parse_iso_datetime(task["deadline"])
+        if not dt_deadline:
+            continue
+
+        hours_left = (dt_deadline - now).total_seconds() / 3600.0
+
+        reminders_sent = task.get("reminders_sent", 0)
+
+        # Trigger 24h reminder if between 23h and 25h and no reminder sent yet
+        if 0 < hours_left <= 24 and reminders_sent == 0:
+            notifier.notify_reminder(
+                title=task["title"],
+                deadline=task["deadline"],
+                hours_remaining=hours_left,
+                original_text=task.get("original_text", "")
+            )
+            db.increment_reminders_sent(task["id"])
+
+        # Trigger 2h reminder if between 0h and 2h and less than 2 reminders sent
+        elif 0 < hours_left <= 2 and reminders_sent < 2:
+            notifier.notify_reminder(
+                title=task["title"],
+                deadline=task["deadline"],
+                hours_remaining=hours_left,
+                original_text=task.get("original_text", "")
+            )
+            db.increment_reminders_sent(task["id"])
+
+        # Mark done if past deadline
+        elif hours_left <= 0:
+            db.mark_task_done(task["id"])
+
+    await client.disconnect()
+    logger.info("Cron check complete. Disconnected Telegram client.")
+
+if __name__ == "__main__":
+    asyncio.run(run_cron_check())
