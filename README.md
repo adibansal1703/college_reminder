@@ -25,19 +25,19 @@ This agent solves that:
 
 ## ✨ Features
 
-| Feature | Description |
-|---|---|
-| 🤖 **AI classification** | Sorts messages into `assignment`, `exam`, `fee`, `holiday`, `event`, `general`, or `noise` |
-| 🗓️ **Deadline resolution** | Converts "tomorrow 5 PM" or "by Friday 4 PM" into ISO 8601 timestamps in `Asia/Kolkata`, using the message's own timestamp as the reference |
-| 🔗 **Link extraction** | Pulls portal and form URLs out of the message text |
-| 🛟 **Fallback heuristic** | If Gemini is rate limited or offline, keyword rules still classify and forward the message |
-| 📧 **Rich HTML emails** | Category badges (`[ASSIGNMENT]`, `[EXAM]`, `[NOTICE]`), highlighted deadline box, and the original message text |
-| ⏰ **Smart reminders** | 24h and 2h pre-deadline emails via APScheduler, with past reminders skipped automatically |
-| 💾 **Persistent state** | Messages, tasks, and reminder status stored in SQLite, and reminders are restored after a reboot |
-| ✏️ **Edit tracking** | Handles `MessageEdited` events, so a changed deadline is re-analyzed |
-| 🖼️ **Media handling** | Media-only messages are logged and forwarded as "media received, check Telegram" instead of crashing |
-| ☁️ **Headless deployment** | `StringSession` support means no interactive login on servers |
-| 📊 **Evaluation harness** | Measures recall, precision, and deadline accuracy on labeled messages |
+| Feature                   | Description |
+|---------------------------|---|
+| **AI classification**     | Sorts messages into `assignment`, `exam`, `fee`, `holiday`, `event`, `general`, or `noise` |
+| **Deadline resolution**   | Converts "tomorrow 5 PM" or "by Friday 4 PM" into ISO 8601 timestamps in `Asia/Kolkata`, using the message's own timestamp as the reference |
+| **Link extraction**       | Pulls portal and form URLs out of the message text |
+| **Fallback heuristic**    | If Gemini is rate limited or offline, keyword rules still classify and forward the message |
+| **Rich HTML emails**      | Category badges (`[ASSIGNMENT]`, `[EXAM]`, `[NOTICE]`), highlighted deadline box, and the original message text |
+| **Smart reminders**       | 24h and 2h pre-deadline emails via APScheduler, with past reminders skipped automatically |
+| **Persistent state**      | Messages, tasks, and reminder status stored in SQLite, and reminders are restored after a reboot |
+| **Edit tracking**         | Handles `MessageEdited` events, so a changed deadline is re-analyzed |
+| **Media handling**        | Media-only messages are logged and forwarded as "media received, check Telegram" instead of crashing |
+| **Headless deployment**   | `StringSession` support means no interactive login on servers |
+|  **Evaluation harness** | Measures recall, precision, and deadline accuracy on labeled messages |
 
 ---
 
