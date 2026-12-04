@@ -1,0 +1,8 @@
+# Koyeb Deployment Specification
+name: college-telegram-reminder
+type: worker
+builder: docker
+dockerfile: Dockerfile
+instance_type: eco
+regions:
+  - fra
