@@ -1,0 +1,18 @@
+# Environment variables
+.env
+
+# Telethon session files
+*.session
+*.session-journal
+
+# SQLite database
+*.db
+
+# Python bytecode & cache
+__pycache__/
+*.py[cod]
+
+# Virtual environment
+venv/
+env/
+.venv/

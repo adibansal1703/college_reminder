@@ -1,0 +1,98 @@
+[
+  {
+    "id": 1,
+    "description": "Absolute date assignment deadline",
+    "text": "Dear students, submit DBMS assignment 3 on the portal by 10th Dec 2026 5:00 PM.",
+    "expected_important": true,
+    "expected_category": "assignment",
+    "has_deadline": true
+  },
+  {
+    "id": 2,
+    "description": "Relative date - tomorrow morning",
+    "text": "Reminder: Mechanics quiz tomorrow morning at 9 AM in Room 302.",
+    "expected_important": true,
+    "expected_category": "exam",
+    "has_deadline": true
+  },
+  {
+    "id": 3,
+    "description": "Notice with no deadline - class cancelled",
+    "text": "Notice: Today's 2 PM Data Structures class stands cancelled due to faculty meeting.",
+    "expected_important": true,
+    "expected_category": "general",
+    "has_deadline": false
+  },
+  {
+    "id": 4,
+    "description": "Fee payment deadline",
+    "text": "All semester 5 students must pay the tuition fee before Friday 4 PM to avoid fine.",
+    "expected_important": true,
+    "expected_category": "fee",
+    "has_deadline": true
+  },
+  {
+    "id": 5,
+    "description": "Noise reply - ok sir",
+    "text": "ok sir",
+    "expected_important": false,
+    "expected_category": "noise",
+    "has_deadline": false
+  },
+  {
+    "id": 6,
+    "description": "Noise reply - thank you ma'am",
+    "text": "Thank you ma'am",
+    "expected_important": false,
+    "expected_category": "noise",
+    "has_deadline": false
+  },
+  {
+    "id": 7,
+    "description": "Link only with short description",
+    "text": "Submit project proposal form here: https://forms.gle/xyz123",
+    "expected_important": true,
+    "expected_category": "assignment",
+    "has_deadline": false
+  },
+  {
+    "id": 8,
+    "description": "Hinglish mixed language notice",
+    "text": "Kal tak sabhi lab manual check karwa lo, late submissions accept nahi honge.",
+    "expected_important": true,
+    "expected_category": "assignment",
+    "has_deadline": true
+  },
+  {
+    "id": 9,
+    "description": "Holiday announcement",
+    "text": "College will remain closed on Monday on account of festival.",
+    "expected_important": true,
+    "expected_category": "holiday",
+    "has_deadline": false
+  },
+  {
+    "id": 10,
+    "description": "Exam schedule notice",
+    "text": "Mid-term examination schedule for CS branch has been uploaded on college website. Exams start from 15th Dec.",
+    "expected_important": true,
+    "expected_category": "exam",
+    "has_deadline": true
+  },
+  {
+    "id": 11,
+    "description": "Noise emoji response",
+    "text": "👍👍",
+    "expected_important": false,
+    "expected_category": "noise",
+    "has_deadline": false
+  },
+  {
+    "id": 12,
+    "description": "Event registration deadline",
+    "text": "Register for Hackathon 2026 before tomorrow midnight: https://hack.college.edu",
+    "expected_important": true,
+    "expected_category": "event",
+    "has_deadline": true
+  }
+]
