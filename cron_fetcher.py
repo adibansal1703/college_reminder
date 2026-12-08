@@ -1,22 +1,22 @@
-import sys
-import logging
-import asyncio
-from datetime import datetime, timedelta
-import zoneinfo
-from telethon import TelegramClient
-from telethon.sessions import StringSession
+from telethon.tl.types import PeerChannel, PeerChat
 
-from config import config
-import db
-import analyzer
-import notifier
-import scheduler
+def is_target_chat(chat_id_str: str, chat_title: str, chat_username: str, target_str: str) -> bool:
+    if not target_str or target_str == "-1001234567890":
+        return True
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
-)
-logger = logging.getLogger("CronFetcher")
+    t_clean = target_str.replace("-100", "").replace("-", "").strip().lower()
+    c_clean = chat_id_str.replace("-100", "").replace("-", "").strip().lower()
+
+    if t_clean == c_clean or target_str.strip() == chat_id_str.strip():
+        return True
+
+    if chat_username and chat_username.lower().lstrip('@') == target_str.lower().lstrip('@'):
+        return True
+
+    if chat_title and (t_clean in chat_title.lower() or chat_title.lower() in t_clean):
+        return True
+
+    return False
 
 async def run_cron_check():
     logger.info("Starting periodic Telegram message & reminder check...")
@@ -47,8 +47,14 @@ async def run_cron_check():
     # 1. Try direct entity lookup if COLLEGE_GROUP_ID is set
     if target_group_str and target_group_str != "-1001234567890":
         try:
-            target_val = int(target_group_str) if (target_group_str.startswith("-") or target_group_str.isdigit()) else target_group_str
-            entity = await client.get_entity(target_val)
+            if target_group_str.startswith("-100"):
+                entity = await client.get_entity(PeerChannel(int(target_group_str[4:])))
+            elif target_group_str.startswith("-"):
+                entity = await client.get_entity(PeerChat(int(target_group_str[1:])))
+            elif target_group_str.isdigit():
+                entity = await client.get_entity(int(target_group_str))
+            else:
+                entity = await client.get_entity(target_group_str)
             target_chats.append(entity)
             logger.info(f"Successfully resolved target group: '{getattr(entity, 'title', target_group_str)}'")
         except Exception as e:
@@ -65,20 +71,9 @@ async def run_cron_check():
 
             logger.info(f"Found Dialog -> ID: '{chat_id}', Title: '{chat_title}', Username: '{chat_username}'")
 
-            if target_group_str and target_group_str != "-1001234567890":
-                clean_target = target_group_str.replace("-100", "").strip()
-                clean_chat_id = chat_id.replace("-100", "").strip()
-
-                matches_target = (
-                    chat_id == target_group_str or
-                    clean_chat_id == clean_target or
-                    (chat_username and chat_username.lower() == target_group_str.lstrip('@').lower()) or
-                    (chat_title and target_group_str.lower() in chat_title.lower())
-                )
-                if not matches_target:
-                    continue
-
-            target_chats.append(chat)
+            if is_target_chat(chat_id, chat_title, chat_username, target_group_str):
+                logger.info(f"MATCHED TARGET CHAT: '{chat_title}' (ID: {chat_id})")
+                target_chats.append(chat)
 
     logger.info(f"Total target chats to scan: {len(target_chats)}")
 
