@@ -2,8 +2,8 @@ name: 24/7 College Telegram Reminder Agent
 
 on:
   schedule:
-    # Run every 15 minutes automatically 24/7
-    - cron: '*/15 * * * *'
+    # Run every 1 hour automatically 24/7
+    - cron: '0 * * * *'
   workflow_dispatch: # Allows manual trigger button on GitHub
 
 jobs:
@@ -46,6 +46,6 @@ jobs:
         run: |
           git config --global user.name "github-actions[bot]"
           git config --global user.email "github-actions[bot]@users.noreply.github.com"
-          git add college_reminder.db || true
+          git add -f college_reminder.db || true
           git commit -m "Chore: Update reminder DB state [skip ci]" || exit 0
           git push

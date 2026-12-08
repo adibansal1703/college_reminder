@@ -16,9 +16,13 @@ def send_email_notification(
     """
     Sends a rich MIME HTML/Text email via SMTP (e.g. Gmail App Password).
     """
-    recipient = to_email or config.NOTIFY_EMAIL
+    recipient = to_email or config.NOTIFY_EMAIL or config.SMTP_USER
     if not config.SMTP_USER or not config.SMTP_PASS or not recipient:
-        logger.warning("SMTP credentials or recipient email not configured in .env! Email skipped.")
+        logger.warning(
+            f"SMTP configuration incomplete! SMTP_USER={config.SMTP_USER}, "
+            f"SMTP_PASS={'[SET]' if config.SMTP_PASS else '[MISSING]'}, "
+            f"NOTIFY_EMAIL={recipient}. Email skipped."
+        )
         return False
 
     try:

@@ -5,8 +5,8 @@
 *.session
 *.session-journal
 
-# SQLite database
-*.db
+# SQLite database (Track main DB for cloud state persistence)
+!college_reminder.db
 
 # Python bytecode & cache
 __pycache__/

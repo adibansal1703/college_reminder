@@ -32,17 +32,20 @@ def register_telegram_handlers(client: TelegramClient):
     async def new_message_handler(event: events.NewMessage.Event):
         try:
             # Check group filter if specified
-            if target_group_str:
+            if target_group_str and target_group_str != "-1001234567890":
                 chat = await event.get_chat()
                 chat_id = str(event.chat_id)
                 chat_username = getattr(chat, 'username', '') or ''
                 chat_title = getattr(chat, 'title', '') or ''
 
+                clean_target = target_group_str.replace("-100", "").strip()
+                clean_chat_id = chat_id.replace("-100", "").strip()
+
                 matches_target = (
                     chat_id == target_group_str or
-                    f"-100{chat_id}" == target_group_str or
-                    chat_username.lower() == target_group_str.lstrip('@').lower() or
-                    target_group_str.lower() in chat_title.lower()
+                    clean_chat_id == clean_target or
+                    (chat_username and chat_username.lower() == target_group_str.lstrip('@').lower()) or
+                    (chat_title and target_group_str.lower() in chat_title.lower())
                 )
 
                 if not matches_target:
@@ -56,6 +59,17 @@ def register_telegram_handlers(client: TelegramClient):
 
             raw_text = event.message.message or ""
             msg_id = event.message.id
+
+            # Check if message already exists in DB to prevent duplicate emails on restarts
+            conn = db.get_connection()
+            cursor = conn.cursor()
+            cursor.execute("SELECT id FROM messages WHERE telegram_msg_id = ?", (msg_id,))
+            exists = cursor.fetchone()
+            conn.close()
+
+            if exists:
+                logger.info(f"Message [{msg_id}] already processed & stored in DB. Skipping duplicate.")
+                return
 
             tz_name = config.TIMEZONE or "Asia/Kolkata"
             tz = zoneinfo.ZoneInfo(tz_name)

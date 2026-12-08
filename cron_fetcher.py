@@ -38,39 +38,61 @@ async def run_cron_check():
     tz_name = config.TIMEZONE or "Asia/Kolkata"
     tz = zoneinfo.ZoneInfo(tz_name)
     now = datetime.now(tz)
-    fetch_cutoff = now - timedelta(minutes=30)  # Check messages from last 30 minutes
+    fetch_cutoff = now - timedelta(hours=48)  # Check all messages from the last 48 hours
 
     target_group_str = config.COLLEGE_GROUP_ID.strip() if config.COLLEGE_GROUP_ID else ""
 
-    # Get chats/dialogs
-    dialogs = await client.get_dialogs(limit=50)
+    target_chats = []
 
-    for dialog in dialogs:
-        chat = dialog.entity
-        chat_id = str(dialog.id)
-        chat_username = getattr(chat, 'username', '') or ''
-        chat_title = getattr(chat, 'title', '') or ''
+    # 1. Try direct entity lookup if COLLEGE_GROUP_ID is set
+    if target_group_str and target_group_str != "-1001234567890":
+        try:
+            target_val = int(target_group_str) if (target_group_str.startswith("-") or target_group_str.isdigit()) else target_group_str
+            entity = await client.get_entity(target_val)
+            target_chats.append(entity)
+            logger.info(f"Successfully resolved target group: '{getattr(entity, 'title', target_group_str)}'")
+        except Exception as e:
+            logger.warning(f"Direct entity lookup for '{target_group_str}' failed: {e}. Searching dialogs...")
 
-        if target_group_str:
-            matches_target = (
-                chat_id == target_group_str or
-                f"-100{chat_id}" == target_group_str or
-                chat_username.lower() == target_group_str.lstrip('@').lower() or
-                target_group_str.lower() in chat_title.lower()
-            )
-            if not matches_target:
-                continue
+    # 2. Fallback to iter_dialogs if target_chats is empty
+    if not target_chats:
+        logger.info("Scanning user dialogs with iter_dialogs()...")
+        async for dialog in client.iter_dialogs(limit=100):
+            chat = dialog.entity
+            chat_id = str(dialog.id)
+            chat_username = getattr(chat, 'username', '') or ''
+            chat_title = getattr(chat, 'title', '') or ''
 
-        logger.info(f"Checking messages in chat: '{chat_title or chat_username or chat_id}'")
+            logger.info(f"Found Dialog -> ID: '{chat_id}', Title: '{chat_title}', Username: '{chat_username}'")
 
-        async for message in client.iter_messages(chat, limit=20):
+            if target_group_str and target_group_str != "-1001234567890":
+                clean_target = target_group_str.replace("-100", "").strip()
+                clean_chat_id = chat_id.replace("-100", "").strip()
+
+                matches_target = (
+                    chat_id == target_group_str or
+                    clean_chat_id == clean_target or
+                    (chat_username and chat_username.lower() == target_group_str.lstrip('@').lower()) or
+                    (chat_title and target_group_str.lower() in chat_title.lower())
+                )
+                if not matches_target:
+                    continue
+
+            target_chats.append(chat)
+
+    logger.info(f"Total target chats to scan: {len(target_chats)}")
+
+    for chat in target_chats:
+        chat_title = getattr(chat, 'title', '') or getattr(chat, 'username', '') or str(getattr(chat, 'id', ''))
+        logger.info(f"Checking messages in chat: '{chat_title}'")
+
+        async for message in client.iter_messages(chat, limit=50):
             if not message.date:
                 continue
 
             msg_time = message.date.astimezone(tz)
             if msg_time < fetch_cutoff:
-                # Stopped reaching older messages
-                break
+                continue
 
             msg_id = message.id
             raw_text = message.message or ""
