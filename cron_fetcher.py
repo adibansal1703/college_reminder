@@ -1,4 +1,23 @@
+import sys
+import logging
+import asyncio
+from datetime import datetime, timedelta
+import zoneinfo
+from telethon import TelegramClient
+from telethon.sessions import StringSession
 from telethon.tl.types import PeerChannel, PeerChat
+
+from config import config
+import db
+import analyzer
+import notifier
+import scheduler
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
+)
+logger = logging.getLogger("CronFetcher")
 
 def is_target_chat(chat_id_str: str, chat_title: str, chat_username: str, target_str: str) -> bool:
     if not target_str or target_str == "-1001234567890":
