@@ -1,4 +1,7 @@
+import os
+import subprocess
 import sys
+import time
 import logging
 import asyncio
 from datetime import datetime, timedelta
@@ -19,6 +22,13 @@ logging.basicConfig(
 )
 logger = logging.getLogger("CronFetcher")
 
+# 0 = check once and exit. The GitHub workflow sets this to keep the job polling.
+RUN_MINUTES = float(os.getenv("RUN_MINUTES", "0"))
+POLL_SECONDS = float(os.getenv("POLL_SECONDS", "60"))
+# Set by the GitHub workflow so state survives if the job is stopped midway.
+PERSIST_DB_TO_GIT = os.getenv("PERSIST_DB_TO_GIT", "false").lower() == "true"
+MAX_CONSECUTIVE_FAILURES = 5
+
 def is_target_chat(chat_id_str: str, chat_title: str, chat_username: str, target_str: str) -> bool:
     if not target_str or target_str == "-1001234567890":
         return True
@@ -37,28 +47,33 @@ def is_target_chat(chat_id_str: str, chat_title: str, chat_username: str, target
 
     return False
 
-async def run_cron_check():
-    logger.info("Starting periodic Telegram message & reminder check...")
+def _git(*args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", *args], capture_output=True, text=True, timeout=60)
 
-    if not config.TELEGRAM_API_ID or not config.TELEGRAM_API_HASH:
-        logger.error("Missing TELEGRAM_API_ID or TELEGRAM_API_HASH in environment!")
-        sys.exit(1)
+def persist_db():
+    """Commits and pushes the SQLite DB if it changed. A failed push is retried next cycle."""
+    if not PERSIST_DB_TO_GIT:
+        return
+    try:
+        _git("add", "-f", config.DB_PATH)
+        if _git("diff", "--cached", "--quiet").returncode != 0:
+            _git("commit", "-m", "Chore: Update reminder DB state [skip ci]").check_returncode()
 
-    # 1. Initialize DB
-    db.init_db()
+        if _git("rev-list", "--count", "@{u}..HEAD").stdout.strip() == "0":
+            return
 
-    # 2. Connect Telegram Client
-    session = StringSession(config.TELEGRAM_STRING_SESSION.strip()) if config.TELEGRAM_STRING_SESSION else "session_college_reminder"
-    client = TelegramClient(session, config.TELEGRAM_API_ID, config.TELEGRAM_API_HASH)
+        if _git("pull", "--rebase").returncode != 0:
+            _git("rebase", "--abort")
+            logger.error("Could not rebase DB state onto the remote branch. Will retry.")
+            return
+        push = _git("push")
+        if push.returncode != 0:
+            logger.error(f"Could not push DB state, will retry: {push.stderr.strip()}")
+    except (subprocess.SubprocessError, OSError) as e:
+        logger.error(f"Could not persist DB state, will retry: {e}")
 
-    await client.start()
-    logger.info("Connected to Telegram successfully.")
-
-    tz_name = config.TIMEZONE or "Asia/Kolkata"
-    tz = zoneinfo.ZoneInfo(tz_name)
-    now = datetime.now(tz)
-    fetch_cutoff = now - timedelta(hours=48)  # Check all messages from the last 48 hours
-
+async def resolve_target_chats(client: TelegramClient) -> list:
+    """Finds the chat(s) to monitor."""
     target_group_str = config.COLLEGE_GROUP_ID.strip() if config.COLLEGE_GROUP_ID else ""
 
     target_chats = []
@@ -95,10 +110,17 @@ async def run_cron_check():
                 target_chats.append(chat)
 
     logger.info(f"Total target chats to scan: {len(target_chats)}")
+    return target_chats
+
+async def check_once(client: TelegramClient, target_chats: list):
+    """Processes new messages and sends any deadline reminders that are due."""
+    tz = zoneinfo.ZoneInfo(config.TIMEZONE or "Asia/Kolkata")
+    now = datetime.now(tz)
+    fetch_cutoff = now - timedelta(hours=48)  # Check all messages from the last 48 hours
 
     for chat in target_chats:
         chat_title = getattr(chat, 'title', '') or getattr(chat, 'username', '') or str(getattr(chat, 'id', ''))
-        logger.info(f"Checking messages in chat: '{chat_title}'")
+        logger.debug(f"Checking messages in chat: '{chat_title}'")
 
         async for message in client.iter_messages(chat, limit=50):
             if not message.date:
@@ -210,6 +232,9 @@ async def run_cron_check():
                 original_text=task.get("original_text", "")
             )
             db.increment_reminders_sent(task["id"])
+            # Already inside the 2h window: don't send a second email on the next check
+            if hours_left <= 2:
+                db.increment_reminders_sent(task["id"])
 
         # Trigger 2h reminder if between 0h and 2h and less than 2 reminders sent
         elif 0 < hours_left <= 2 and reminders_sent < 2:
@@ -225,7 +250,47 @@ async def run_cron_check():
         elif hours_left <= 0:
             db.mark_task_done(task["id"])
 
-    await client.disconnect()
+async def run_cron_check():
+    logger.info("Starting periodic Telegram message & reminder check...")
+    end_time = time.monotonic() + RUN_MINUTES * 60
+
+    if not config.TELEGRAM_API_ID or not config.TELEGRAM_API_HASH:
+        logger.error("Missing TELEGRAM_API_ID or TELEGRAM_API_HASH in environment!")
+        sys.exit(1)
+
+    # 1. Initialize DB
+    db.init_db()
+
+    # 2. Connect Telegram Client
+    session = StringSession(config.TELEGRAM_STRING_SESSION.strip()) if config.TELEGRAM_STRING_SESSION else "session_college_reminder"
+    client = TelegramClient(session, config.TELEGRAM_API_ID, config.TELEGRAM_API_HASH)
+
+    await client.start()
+    logger.info("Connected to Telegram successfully.")
+
+    target_chats = []
+    failures = 0
+    try:
+        while True:
+            try:
+                if not target_chats:
+                    target_chats = await resolve_target_chats(client)
+                await check_once(client, target_chats)
+                failures = 0
+            except Exception:
+                failures += 1
+                logger.exception(f"Check failed ({failures} in a row)")
+                # A single-run check, or a persistent problem, should show up as a failed job
+                if RUN_MINUTES <= 0 or failures >= MAX_CONSECUTIVE_FAILURES:
+                    raise
+            finally:
+                persist_db()
+
+            if time.monotonic() + POLL_SECONDS >= end_time:
+                break
+            await asyncio.sleep(POLL_SECONDS)
+    finally:
+        await client.disconnect()
     logger.info("Cron check complete. Disconnected Telegram client.")
 
 if __name__ == "__main__":
