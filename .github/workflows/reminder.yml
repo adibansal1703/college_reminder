@@ -55,6 +55,7 @@ jobs:
           SMTP_USER: ${{ secrets.SMTP_USER }}
           SMTP_PASS: ${{ secrets.SMTP_PASS }}
           NOTIFY_EMAIL: ${{ secrets.NOTIFY_EMAIL }}
+          DB_ENCRYPTION_KEY: ${{ secrets.DB_ENCRYPTION_KEY }}
           EMAIL_NOTIFY_ALL: 'true'
           TIMEZONE: 'Asia/Kolkata'
           RUN_MINUTES: '345'

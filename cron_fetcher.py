@@ -12,6 +12,7 @@ from telethon.tl.types import PeerChannel, PeerChat
 
 from config import config
 import db
+import db_crypto
 import analyzer
 import notifier
 import scheduler
@@ -55,7 +56,14 @@ def persist_db():
     if not PERSIST_DB_TO_GIT:
         return
     try:
-        _git("add", "-f", config.DB_PATH)
+        if db_crypto.enabled():
+            # The repo is public, so commit only the encrypted copy.
+            db_crypto.save_if_changed()
+            _git("add", "-f", db_crypto.encrypted_path())
+            # Stop committing the readable copy. Earlier versions stay in the history.
+            _git("rm", "--cached", "--quiet", "--ignore-unmatch", config.DB_PATH)
+        else:
+            _git("add", "-f", config.DB_PATH)
         if _git("diff", "--cached", "--quiet").returncode != 0:
             _git("commit", "-m", "Chore: Update reminder DB state [skip ci]").check_returncode()
 
@@ -259,6 +267,8 @@ async def run_cron_check():
         sys.exit(1)
 
     # 1. Initialize DB
+    if PERSIST_DB_TO_GIT:
+        db_crypto.restore()
     db.init_db()
 
     # 2. Connect Telegram Client

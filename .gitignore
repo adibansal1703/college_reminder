@@ -5,8 +5,10 @@
 *.session
 *.session-journal
 
-# SQLite database (Track main DB for cloud state persistence)
-!college_reminder.db
+# The database. The GitHub workflow commits it itself: encrypted as
+# college_reminder.db.enc when DB_ENCRYPTION_KEY is set, otherwise as it is.
+college_reminder.db
+college_reminder.db.enc.tmp
 
 # Python bytecode & cache
 __pycache__/
