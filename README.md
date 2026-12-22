@@ -1,91 +1,65 @@
-<div align="center">
+# College deadline reminder
 
-# 🎓 College Telegram Deadline Reminder Agent
+Watches my college's Telegram group, uses Google Gemini to pick out deadlines, and emails me every new message plus a reminder before each deadline. It runs for free on GitHub Actions.
 
-**Never miss a college notice again.** An AI agent that watches your college Telegram group, understands every message, and emails you the important details, with automatic reminders before each deadline.
+## How it works
 
-![Python](https://img.shields.io/badge/Python-3.11+-3776AB?logo=python&logoColor=white)
-![Gemini](https://img.shields.io/badge/Gemini-2.5%20Flash-4285F4?logo=googlegemini&logoColor=white)
-![Telethon](https://img.shields.io/badge/Telegram-Telethon-26A5E4?logo=telegram&logoColor=white)
-![SQLite](https://img.shields.io/badge/Storage-SQLite-003B57?logo=sqlite&logoColor=white)
-![License](https://img.shields.io/badge/License-MIT-green)
+1. A GitHub Actions job signs in to Telegram with my own account, so the group's admins don't need to add a bot. It checks the group every minute. Each job runs for almost 6 hours, then the next one takes over.
+2. Gemini 2.5 Flash reads each new message and returns a category, a one-line summary, any deadline and any links. If Gemini is unavailable, keyword rules decide whether the message matters.
+3. The job emails each new message straight away, then sends reminders 24 hours and 2 hours before its deadline.
+4. Messages and reminders are kept in a SQLite database. The job saves it to this repo so the next job can carry on.
 
-</div>
+## Keeping the messages private
 
----
+GitHub Actions is free and unlimited only for public repos, and this job runs all day, so anyone can read what it saves here. With the `DB_ENCRYPTION_KEY` secret set, the job saves only an encrypted copy, `college_reminder.db.enc`, and decrypts it when the next job starts.
 
-This agent solves that:
+- Versions saved before the key was added are still readable in the repo's history.
+- If the key is missing or wrong, the job stops instead of starting with an empty database, which would email old messages again. GitHub then emails you that the run failed.
+- Keep a copy of the key in a password manager. Without it, nobody can read the saved database, including you.
 
-1. **Listens** to your college group using your own Telegram account (no admin approval needed).
-2. **Understands** each message with Gemini 2.5 Flash: category, summary, deadline, links.
-3. **Emails** you a rich HTML notification instantly.
-4. **Reminds** you 24 hours and 2 hours before every deadline.
+`test_db_crypto.py` checks this. Run it with `python -m unittest test_db_crypto`.
 
----
+## Set it up on GitHub
 
-## ✨ Features
+1. Fork this repo. It has to stay public for the free minutes.
+2. Under **Settings > Secrets and variables > Actions**, add these secrets:
 
-| Feature                   | Description |
-|---------------------------|---|
-| **AI classification**     | Sorts messages into `assignment`, `exam`, `fee`, `holiday`, `event`, `general`, or `noise` |
-| **Deadline resolution**   | Converts "tomorrow 5 PM" or "by Friday 4 PM" into ISO 8601 timestamps in `Asia/Kolkata`, using the message's own timestamp as the reference |
-| **Link extraction**       | Pulls portal and form URLs out of the message text |
-| **Fallback heuristic**    | If Gemini is rate limited or offline, keyword rules still classify and forward the message |
-| **Rich HTML emails**      | Category badges (`[ASSIGNMENT]`, `[EXAM]`, `[NOTICE]`), highlighted deadline box, and the original message text |
-| **Smart reminders**       | 24h and 2h pre-deadline emails via APScheduler, with past reminders skipped automatically |
-| **Persistent state**      | Messages, tasks, and reminder status stored in SQLite, and reminders are restored after a reboot |
-| **Edit tracking**         | Handles `MessageEdited` events, so a changed deadline is re-analyzed |
-| **Media handling**        | Media-only messages are logged and forwarded as "media received, check Telegram" instead of crashing |
-| **Headless deployment**   | `StringSession` support means no interactive login on servers |
-|  **Evaluation harness** | Measures recall, precision, and deadline accuracy on labeled messages |
+| Secret | What to put in it |
+|---|---|
+| `TELEGRAM_API_ID`, `TELEGRAM_API_HASH` | From [my.telegram.org](https://my.telegram.org), under API development tools |
+| `TELEGRAM_STRING_SESSION` | Run `python generate_session.py` once on your computer and copy what it prints. It gives full access to your Telegram account, so store it only as a secret. |
+| `COLLEGE_GROUP_ID` | The group's ID, such as `-1001234567890`, or its username |
+| `GEMINI_API_KEY` | From [Google AI Studio](https://aistudio.google.com/) |
+| `SMTP_USER`, `SMTP_PASS` | A Gmail address and an [app password](https://myaccount.google.com/apppasswords) for it |
+| `NOTIFY_EMAIL` | The address that gets the emails |
+| `DB_ENCRYPTION_KEY` | A long random password that encrypts the saved database |
 
----
+3. On the **Actions** tab, enable workflows and run "24/7 College Telegram Reminder Agent" once. After that it starts by itself.
 
+`SMTP_HOST` and `SMTP_PORT` are optional and default to Gmail.
 
-### Prerequisites
+## Run it on your computer
 
-- Python **3.11+**
-- A Telegram account that is a member of your college group
-- A Telegram **API ID and hash** from [my.telegram.org](https://my.telegram.org) → *API development tools*
-- A **Gemini API key** from [Google AI Studio](https://aistudio.google.com/)
-- A Gmail **App Password** (requires 2-Step Verification): [myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords)
-
-### 1. Clone and install
-
-```bash
-git clone https://github.com/<your-username>/college-reminder.git
-cd college-reminder
-
+```
 python -m venv .venv
-source .venv/bin/activate        # Windows: .venv\Scripts\activate
+.venv\Scripts\activate          # on Mac or Linux: source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-### 2. Configure environment
+Copy `.env.example` to `.env`, fill it in, then run `python main.py`. This version listens for new messages as they arrive and keeps its database on your computer. The `Dockerfile`, `render.yaml` and `koyeb.yaml` files run the same version on a server.
 
-```bash
-cp .env.example .env
-```
+## Check the AI's accuracy
 
-Fill in `.env` (see [Environment variables](#-environment-variables)).
+`python eval/run_eval.py` runs 12 labelled example messages through the analyzer. It reports recall and precision for important messages, how many categories match, and how often a deadline was found. It doesn't yet check that each deadline's date and time are right. Without `GEMINI_API_KEY`, it tests the keyword rules instead.
 
-### 3. Generate a Telegram session string
+## Files
 
-```bash
-python generate_session.py
-```
+| File | What it does |
+|---|---|
+| `cron_fetcher.py` | The GitHub Actions job |
+| `analyzer.py` | Asks Gemini about each message, with keyword rules as a fallback |
+| `notifier.py` | Sends the emails |
+| `db.py`, `db_crypto.py` | The database and its encryption |
+| `main.py`, `listener.py`, `scheduler.py` | The always-on version for your computer or a server |
 
-Enter your phone number and the login code Telegram sends. Copy the printed token into `TELEGRAM_STRING_SESSION` in `.env`.
-
-### 4. Find your group ID
-
-Set `TELEGRAM_GROUP_ID` to your college group's numeric ID (or its username if public). If you're unsure, run a short Telethon snippet that lists your dialogs and prints their IDs.
-
-### 5. Run
-
-```bash
-python main.py
-```
-
----
-</div>
+MIT licence. See [LICENSE](LICENSE).
