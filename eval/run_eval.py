@@ -32,8 +32,9 @@ def run_evaluation():
     fn = 0  # False Negatives
     tn = 0  # True Negatives
 
-    deadline_correct = 0
+    deadline_found = 0
     total_deadline_cases = 0
+    category_correct = 0
 
     results = []
 
@@ -63,7 +64,10 @@ def run_evaluation():
         if has_dl:
             total_deadline_cases += 1
             if res.deadline is not None:
-                deadline_correct += 1
+                deadline_found += 1
+
+        if res.category == item.get("expected_category"):
+            category_correct += 1
 
         results.append({
             "id": msg_id,
@@ -83,7 +87,8 @@ def run_evaluation():
     total_imp = tp + fn
     recall = (tp / total_imp * 100) if total_imp > 0 else 100.0
     precision = (tp / (tp + fp) * 100) if (tp + fp) > 0 else 100.0
-    dl_accuracy = (deadline_correct / total_deadline_cases * 100) if total_deadline_cases > 0 else 100.0
+    # Only checks that a deadline was found, not that its date and time are right.
+    dl_found = (deadline_found / total_deadline_cases * 100) if total_deadline_cases > 0 else 100.0
 
     print("==========================================================")
     print("                    FINAL METRICS                         ")
@@ -94,7 +99,8 @@ def run_evaluation():
     print("----------------------------------------------------------")
     print(f"🎯 RECALL (Goal: >= 90%)   : {recall:.1f}%  [{'SUCCESS' if recall >= 90 else 'FAIL'}]")
     print(f"🎯 PRECISION               : {precision:.1f}%")
-    print(f"🎯 DEADLINE PARSE ACCURACY : {dl_accuracy:.1f}%  [{'SUCCESS' if dl_accuracy >= 80 else 'FAIL'}]")
+    print(f"🎯 CATEGORY MATCH          : {category_correct}/{len(test_cases)}")
+    print(f"🎯 DEADLINE FOUND          : {dl_found:.1f}%  [{'SUCCESS' if dl_found >= 80 else 'FAIL'}]")
     print("==========================================================")
 
 if __name__ == "__main__":
